@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snowman Builder</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf5f1;color:#234d45;font:16px system-ui;display:grid;place-items:center;min-height:100vh;padding:24px}
+main{width:min(620px,100%);text-align:center}
+h1{font-size:38px;margin:0 0 8px}p{color:#688279}
+canvas{width:100%;background:#d8eae5;border-radius:24px;cursor:crosshair;touch-action:manipulation}
+canvas:focus-visible{outline:3px solid #387d69;outline-offset:4px}
+.controls{background:white;padding:24px;border-radius:20px;margin-top:16px}
+label{display:block;font-weight:600}
+input[type=range]{width:100%;accent-color:#387d69;margin:20px 0}
+button{border:0;border-radius:10px;padding:13px 20px;background:#387d69;color:white;font:inherit;cursor:pointer;margin:5px}
+button:disabled{opacity:.5;cursor:default}
+.secondary{background:#eaf1ed;color:#387d69}
+select{font:inherit;padding:7px;border:1px solid #cadbd2;border-radius:8px}
+</style>
+<main>
+<h1>Let’s build a snowman.</h1>
+<p>Click to throw snowballs, then keep clicking to add the finishing touches.</p>
+<canvas width="600" height="440" role="button" tabindex="0" aria-label="Build your snowman. Click or press Enter or Space." aria-describedby="status"></canvas>
+<div class="controls">
+<label for="pieces">Snowballs: <output id="number">3</output></label>
+<input id="pieces" type="range" min="2" max="5" value="3">
+<label for="scarf">Scarf color
+<select id="scarf">
+<option value="#cc7258">Terracotta</option>
+<option value="#568c78">Forest green</option>
+<option value="#ddb452">Golden yellow</option>
+<option value="#8880af">Lavender</option>
+</select>
+</label>
+<p id="status" role="status" aria-live="polite"></p>
+<button id="reset" class="secondary">Start again</button>
+</div>
+</main>
+<script>
+const canvas=document.querySelector('canvas'),c=canvas.getContext('2d');
+const slider=document.querySelector('#pieces');
+const scarf=document.querySelector('#scarf'),status=document.querySelector('#status');
+let built=0,flight=null,animationId=0,decorations=0;
+const finishingTouches=['a face','arms','a scarf','a hat'];
+function circle(x,y,r,color){
+ c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill();
+}
+function line(points,color,width){
+ c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
+ c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.stroke();
+}
+function geometry(){
+ const n=Number(slider.value);
+ const weights=Array.from({length:n},(_,i)=>1-i*.085);
+ const scale=285/(weights.reduce((a,b)=>a+b,0)*1.65+.35);
+ let bottom=385,balls=[];
+ weights.forEach(w=>{
+  const r=w*scale,y=bottom-r;
+  balls.push({r,y});bottom-=r*1.65;
+ });
+ return balls;
+}
+function draw(){
+ const n=Number(slider.value),balls=geometry();
+ document.querySelector('#number').value=n;
+ c.clearRect(0,0,600,440);
+ circle(485,75,33,'#f8fae9');
+ c.fillStyle='#f4f8ee';
+ c.beginPath();c.ellipse(300,440,420,95,0,0,Math.PI*2);c.fill();
+ for(let i=0;i<40;i++)circle((i*137+27)%600,(i*73+11)%365,1.8,'#ffffff');
+ balls.forEach(({r,y},i)=>{
+  if(i<built){
+   const gradient=c.createRadialGradient(300-r*.3,y-r*.3,1,300,y,r);
+   gradient.addColorStop(0,'white');gradient.addColorStop(1,'#dceae5');
+   circle(300,y,r,gradient);
+   if(i<n-1&&decorations>=1)circle(300,y,3,'#36524a');
+  }else{
+   c.beginPath();c.arc(300,y,r,0,Math.PI*2);
+   c.setLineDash([4,7]);c.strokeStyle='#a7c5b8';c.lineWidth=1;c.stroke();
+   c.setLineDash([]);
+  }
+ });
+ if(built===n&&decorations>0){
+  const {r,y}=balls[n-1],body=balls[n-2];
+  if(decorations>=2){
+  line([[300-body.r*.8,body.y],[300-body.r-38,body.y-28]],'#8b7861',4);
+  line([[300+body.r*.8,body.y],[300+body.r+38,body.y-28]],'#8b7861',4);
+  }
+  if(decorations>=3){
+  line([[300-r*.7,y+r*.7],[300+r*.7,y+r*.7]],scarf.value,r*.22);
+  line([[300+r*.4,y+r*.7],[300+r*.55,y+r*1.45]],scarf.value,r*.22);
+  }
+  circle(300-r*.3,y-r*.15,Math.max(2,r*.07),'#304e44');
+  circle(300+r*.3,y-r*.15,Math.max(2,r*.07),'#304e44');
+  c.fillStyle='#e59345';c.beginPath();c.moveTo(300,y);
+  c.lineTo(300+r*.5,y+r*.1);c.lineTo(300,y+r*.2);c.fill();
+  c.beginPath();c.arc(300,y+r*.12,r*.3,.3,Math.PI-.3);
+  c.strokeStyle='#304e44';c.lineWidth=2;c.stroke();
+  if(decorations>=4){
+  c.fillStyle='#304e44';
+  c.fillRect(300-r*.58,y-r*1.45,r*1.16,r*.65);
+  c.fillRect(300-r*.85,y-r*.85,r*1.7,r*.15);
+  }
+ }
+ if(flight){
+  const t=flight.t,u=1-t;
+  const x=u*u*flight.x+2*u*t*flight.controlX+t*t*300;
+  const y=u*u*flight.y+2*u*t*flight.controlY+t*t*flight.target.y;
+  const r=flight.target.r*(.55+.45*t);
+  const gradient=c.createRadialGradient(x-r*.3,y-r*.3,1,x,y,r);
+  gradient.addColorStop(0,'white');gradient.addColorStop(1,'#dceae5');
+  circle(x,y,r,gradient);
+ }
+ const complete=built===n&&decorations===finishingTouches.length;
+ const message=complete?'Your snowy friend is complete!':flight?'Snowball incoming!':built===n?`All ${n} snowballs stacked · Click to add ${finishingTouches[decorations]}`:`${built} of ${n} snowballs stacked · Click the scene to throw`;
+ if(status.textContent!==message)status.textContent=message;
+ canvas.setAttribute('aria-disabled',String(!!flight||complete));
+ canvas.style.cursor=flight?'wait':complete?'default':built===n?'pointer':'crosshair';
+}
+function cancelThrow(){cancelAnimationFrame(animationId);flight=null;}
+function throwSnowball(fromRight=false){
+ if(flight)return;
+ if(built>=Number(slider.value)){
+  decorations=Math.min(decorations+1,finishingTouches.length);draw();return;
+ }
+ const target=geometry()[built];
+ flight={x:fromRight?660:-60,y:440+target.r,controlX:fromRight?440:160,
+  controlY:target.y-200,target,t:0};
+ const start=performance.now();
+ const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?150:850;
+ function animate(now){
+  flight.t=Math.min(1,(now-start)/duration);
+  if(flight.t===1){built++;flight=null;draw();return;}
+  draw();animationId=requestAnimationFrame(animate);
+ }
+ draw();animationId=requestAnimationFrame(animate);
+}
+slider.oninput=()=>{cancelThrow();decorations=0;built=Math.min(built,+slider.value);draw()};
+canvas.addEventListener('click',event=>{
+ const rect=canvas.getBoundingClientRect();
+ throwSnowball(event.clientX>rect.left+rect.width/2);
+});
+canvas.addEventListener('keydown',event=>{
+ if(event.key==='Enter'||event.key===' '){event.preventDefault();if(!event.repeat)throwSnowball();}
+});
+document.querySelector('#reset').onclick=()=>{cancelThrow();built=0;decorations=0;draw()};
+scarf.onchange=draw;
+draw();
+</script>
+</html>

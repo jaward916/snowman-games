@@ -17,6 +17,15 @@ button{border:0;border-radius:10px;padding:13px 20px;background:#387d69;color:wh
 button:disabled{opacity:.5;cursor:default}
 .secondary{background:#eaf1ed;color:#387d69}
 select{font:inherit;padding:7px;border:1px solid #cadbd2;border-radius:8px}
+.scarf-picker{position:relative;width:min(220px,100%);margin:8px auto 0}
+.scarf-toggle,.scarf-option{width:100%;border:1px solid #cadbd2;border-radius:8px;background:white;color:#234d45;font:inherit;text-align:left}
+.scarf-toggle{display:flex;align-items:center;gap:10px;padding:7px 10px;margin:0}
+.scarf-toggle::after{content:'⌄';margin-left:auto;color:#688279}
+.scarf-swatch{width:18px;height:18px;border-radius:4px;border:1px solid rgba(35,77,69,.18);flex:none}
+.scarf-options{position:absolute;z-index:5;left:0;right:0;margin-top:6px;padding:4px;border-radius:10px;background:white;box-shadow:0 8px 24px rgba(35,77,69,.18)}
+.scarf-options[hidden]{display:none}
+.scarf-option{display:flex;align-items:center;gap:10px;border:0;padding:8px 10px;margin:0;color:#234d45}
+.scarf-option:hover,.scarf-option:focus-visible,.scarf-option[aria-selected=true]{background:#edf5f1;outline:none}
 </style>
 <main>
 <h1>Let’s build a snowman.</h1>
@@ -25,14 +34,24 @@ select{font:inherit;padding:7px;border:1px solid #cadbd2;border-radius:8px}
 <div class="controls">
 <label for="pieces">Snowballs: <output id="number">3</output></label>
 <input id="pieces" type="range" min="2" max="5" value="3">
-<label for="scarf">Scarf color
-<select id="scarf">
-<option value="#cc7258">Terracotta</option>
-<option value="#568c78">Forest green</option>
-<option value="#ddb452">Golden yellow</option>
-<option value="#8880af">Lavender</option>
-</select>
-</label>
+<label id="scarf-label">Scarf color</label>
+<div class="scarf-picker">
+<button id="scarf" class="scarf-toggle" type="button" role="combobox" aria-labelledby="scarf-label scarf-name" aria-haspopup="listbox" aria-expanded="false">
+<span class="scarf-swatch" style="background:#cc7258"></span><span id="scarf-name">Terracotta</span>
+</button>
+<div class="scarf-options" role="listbox" aria-labelledby="scarf-label" hidden>
+<button class="scarf-option" type="button" role="option" aria-selected="true" data-value="#cc7258" data-name="Terracotta"><span class="scarf-swatch" style="background:#cc7258"></span>Terracotta</button>
+<button class="scarf-option" type="button" role="option" aria-selected="false" data-value="#568c78" data-name="Forest green"><span class="scarf-swatch" style="background:#568c78"></span>Forest green</button>
+<button class="scarf-option" type="button" role="option" aria-selected="false" data-value="#ddb452" data-name="Golden yellow"><span class="scarf-swatch" style="background:#ddb452"></span>Golden yellow</button>
+<button class="scarf-option" type="button" role="option" aria-selected="false" data-value="#8880af" data-name="Lavender"><span class="scarf-swatch" style="background:#8880af"></span>Lavender</button>
+<button class="scarf-option" type="button" role="option" aria-selected="false" data-value="#b84a62" data-name="Cranberry red"><span class="scarf-swatch" style="background:#b84a62"></span>Cranberry red</button>
+<button class="scarf-option" type="button" role="option" aria-selected="false" data-value="#87b7c9" data-name="Icy blue"><span class="scarf-swatch" style="background:#87b7c9"></span>Icy blue</button>
+<button class="scarf-option" type="button" role="option" aria-selected="false" data-value="#a98a72" data-name="Warm caramel"><span class="scarf-swatch" style="background:#a98a72"></span>Warm caramel</button>
+</div>
+</div>
+<label for="nose-length">Nose length: <output id="nose-size">M</output></label>
+<input id="nose-length" type="range" min="1" max="3" step="1" value="2" aria-valuetext="Medium">
+<div aria-hidden="true" style="display:flex;justify-content:space-between;margin-top:-16px;color:#688279;font-size:14px"><span>S</span><span>M</span><span>L</span></div>
 <p id="status" role="status" aria-live="polite"></p>
 <button id="reset" class="secondary">Start again</button>
 </div>
@@ -40,8 +59,12 @@ select{font:inherit;padding:7px;border:1px solid #cadbd2;border-radius:8px}
 <script>
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d');
 const slider=document.querySelector('#pieces');
+const noseLength=document.querySelector('#nose-length');
 const scarf=document.querySelector('#scarf'),status=document.querySelector('#status');
 let built=0,flight=null,animationId=0,decorations=0;
+let missPile=[],lastThrowMessage='';
+let sunIsOut=false,meltLevel=0,meltTimer=0;
+const skyOrb={x:485,y:75,r:33};
 const finishingTouches=['a face','arms','a scarf','a hat'];
 function circle(x,y,r,color){
  c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=color;c.fill();
@@ -50,6 +73,7 @@ function line(points,color,width){
  c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
  c.strokeStyle=color;c.lineWidth=width;c.lineCap='round';c.stroke();
 }
+function lerp(a,b,t){return a+(b-a)*t;}
 function geometry(){
  const n=Number(slider.value);
  const weights=Array.from({length:n},(_,i)=>1-i*.085);
@@ -63,17 +87,39 @@ function geometry(){
 }
 function draw(){
  const n=Number(slider.value),balls=geometry();
+ const snowScale=Math.max(0,1-meltLevel);
  document.querySelector('#number').value=n;
  c.clearRect(0,0,600,440);
- circle(485,75,33,'#f8fae9');
+ if(sunIsOut){
+  c.strokeStyle='#f8c13b';c.lineWidth=3;
+  for(let i=0;i<8;i++){
+   const angle=i*Math.PI/4;
+   line([
+    [skyOrb.x+Math.cos(angle)*(skyOrb.r+6),skyOrb.y+Math.sin(angle)*(skyOrb.r+6)],
+    [skyOrb.x+Math.cos(angle)*(skyOrb.r+16),skyOrb.y+Math.sin(angle)*(skyOrb.r+16)]
+   ],'#f8c13b',3);
+  }
+  circle(skyOrb.x,skyOrb.y,skyOrb.r,'#ffd966');
+ }else{
+  circle(skyOrb.x,skyOrb.y,skyOrb.r,'#f8fae9');
+ }
  c.fillStyle='#f4f8ee';
  c.beginPath();c.ellipse(300,440,420,95,0,0,Math.PI*2);c.fill();
  for(let i=0;i<40;i++)circle((i*137+27)%600,(i*73+11)%365,1.8,'#ffffff');
+ missPile.forEach(({x,y,r})=>{
+  const meltR=r*snowScale;
+  if(meltR<1)return;
+  const gradient=c.createRadialGradient(x-r*.3,y-r*.3,1,x,y,r);
+  gradient.addColorStop(0,'white');gradient.addColorStop(1,'#dceae5');
+  circle(x,y,meltR,gradient);
+ });
  balls.forEach(({r,y},i)=>{
   if(i<built){
-   const gradient=c.createRadialGradient(300-r*.3,y-r*.3,1,300,y,r);
+   const meltR=r*snowScale;
+   if(meltR<1)return;
+   const gradient=c.createRadialGradient(300-meltR*.3,y-meltR*.3,1,300,y,meltR);
    gradient.addColorStop(0,'white');gradient.addColorStop(1,'#dceae5');
-   circle(300,y,r,gradient);
+   circle(300,y,meltR,gradient);
    if(i<n-1&&decorations>=1)circle(300,y,3,'#36524a');
   }else{
    c.beginPath();c.arc(300,y,r,0,Math.PI*2);
@@ -83,69 +129,181 @@ function draw(){
  });
  if(built===n&&decorations>0){
   const {r,y}=balls[n-1],body=balls[n-2];
+  const faceR=Math.max(2,r*snowScale),bodyR=Math.max(2,body.r*snowScale);
+  const drop=sunIsOut?Math.min(1,meltLevel/.85):0,groundY=408;
+  const noseLengths={1:.32,2:.5,3:.68};
   if(decorations>=2){
-  line([[300-body.r*.8,body.y],[300-body.r-38,body.y-28]],'#8b7861',4);
-  line([[300+body.r*.8,body.y],[300+body.r+38,body.y-28]],'#8b7861',4);
+  line([
+   [lerp(300-bodyR*.8,244,drop),lerp(body.y,groundY-8,drop)],
+   [lerp(300-bodyR-38,276,drop),lerp(body.y-28,groundY-20,drop)]
+  ],'#8b7861',4);
+  line([
+   [lerp(300+bodyR*.8,356,drop),lerp(body.y,groundY-8,drop)],
+   [lerp(300+bodyR+38,324,drop),lerp(body.y-28,groundY-20,drop)]
+  ],'#8b7861',4);
   }
   if(decorations>=3){
-  line([[300-r*.7,y+r*.7],[300+r*.7,y+r*.7]],scarf.value,r*.22);
-  line([[300+r*.4,y+r*.7],[300+r*.55,y+r*1.45]],scarf.value,r*.22);
+  line([
+   [lerp(300-faceR*.7,268,drop),lerp(y+faceR*.7,groundY-4,drop)],
+   [lerp(300+faceR*.7,342,drop),lerp(y+faceR*.7,groundY-4,drop)]
+  ],scarf.value,Math.max(4,lerp(faceR*.22,10,drop)));
+  line([
+   [lerp(300+faceR*.4,334,drop),lerp(y+faceR*.7,groundY-4,drop)],
+   [lerp(300+faceR*.55,354,drop),lerp(y+faceR*1.45,groundY+18,drop)]
+  ],scarf.value,Math.max(4,lerp(faceR*.22,10,drop)));
   }
-  circle(300-r*.3,y-r*.15,Math.max(2,r*.07),'#304e44');
-  circle(300+r*.3,y-r*.15,Math.max(2,r*.07),'#304e44');
-  c.fillStyle='#e59345';c.beginPath();c.moveTo(300,y);
-  c.lineTo(300+r*.5,y+r*.1);c.lineTo(300,y+r*.2);c.fill();
-  c.beginPath();c.arc(300,y+r*.12,r*.3,.3,Math.PI-.3);
+  circle(lerp(300-faceR*.3,288,drop),lerp(y-faceR*.15,groundY-14,drop),Math.max(2,faceR*.07),'#304e44');
+  circle(lerp(300+faceR*.3,302,drop),lerp(y-faceR*.15,groundY-14,drop),Math.max(2,faceR*.07),'#304e44');
+  c.fillStyle='#e59345';c.beginPath();
+  const noseX=lerp(300,316,drop),noseY=lerp(y,groundY-12,drop);
+  const noseReach=lerp(faceR*noseLengths[Number(noseLength.value)],24,drop);
+  const noseHeight=lerp(faceR*.2,10,drop);
+  c.moveTo(noseX,noseY);
+  c.lineTo(noseX+noseReach,noseY+noseHeight*.45);c.lineTo(noseX,noseY+noseHeight);c.fill();
+  c.beginPath();c.arc(lerp(300,300,drop),lerp(y+faceR*.12,groundY+2,drop),Math.max(3,faceR*.3*.65),.3,Math.PI-.3);
   c.strokeStyle='#304e44';c.lineWidth=2;c.stroke();
   if(decorations>=4){
   c.fillStyle='#304e44';
-  c.fillRect(300-r*.58,y-r*1.45,r*1.16,r*.65);
-  c.fillRect(300-r*.85,y-r*.85,r*1.7,r*.15);
+  c.fillRect(lerp(300-faceR*.58,276,drop),lerp(y-faceR*1.45,groundY-34,drop),lerp(faceR*1.16,46,drop),lerp(faceR*.65,18,drop));
+  c.fillRect(lerp(300-faceR*.85,264,drop),lerp(y-faceR*.85,groundY-12,drop),lerp(faceR*1.7,70,drop),lerp(faceR*.15,6,drop));
   }
  }
  if(flight){
   const t=flight.t,u=1-t;
-  const x=u*u*flight.x+2*u*t*flight.controlX+t*t*300;
-  const y=u*u*flight.y+2*u*t*flight.controlY+t*t*flight.target.y;
+  const x=u*u*flight.x+2*u*t*flight.controlX+t*t*flight.destinationX;
+  const y=u*u*flight.y+2*u*t*flight.controlY+t*t*flight.destinationY;
   const r=flight.target.r*(.55+.45*t);
   const gradient=c.createRadialGradient(x-r*.3,y-r*.3,1,x,y,r);
   gradient.addColorStop(0,'white');gradient.addColorStop(1,'#dceae5');
   circle(x,y,r,gradient);
  }
  const complete=built===n&&decorations===finishingTouches.length;
- const message=complete?'Your snowy friend is complete!':flight?'Snowball incoming!':built===n?`All ${n} snowballs stacked · Click to add ${finishingTouches[decorations]}`:`${built} of ${n} snowballs stacked · Click the scene to throw`;
+ const message=flight?'Snowball incoming!':sunIsOut?'The sun is out — everything is melting.':complete?'Your snowy friend is complete!':lastThrowMessage|| (built===n?`All ${n} snowballs stacked · Click to add ${finishingTouches[decorations]}`:`${built} of ${n} snowballs stacked · Aim inside the dashed circle and click`);
  if(status.textContent!==message)status.textContent=message;
  canvas.setAttribute('aria-disabled',String(!!flight||complete));
  canvas.style.cursor=flight?'wait':complete?'default':built===n?'pointer':'crosshair';
 }
 function cancelThrow(){cancelAnimationFrame(animationId);flight=null;}
-function throwSnowball(fromRight=false){
+function startMelting(){
+ if(sunIsOut)return;
+ sunIsOut=true;
+ if(meltTimer)return;
+ meltTimer=setInterval(()=>{
+  meltLevel=Math.min(1,meltLevel+.004);
+  draw();
+  if(meltLevel===1){
+   clearInterval(meltTimer);
+   meltTimer=0;
+  }
+ },100);
+}
+function resetWeather(){
+ sunIsOut=false;
+ meltLevel=0;
+ if(meltTimer){
+  clearInterval(meltTimer);
+  meltTimer=0;
+ }
+}
+function throwSnowball(fromRight=false,aim=null){
  if(flight)return;
+ lastThrowMessage='';
  if(built>=Number(slider.value)){
   decorations=Math.min(decorations+1,finishingTouches.length);draw();return;
  }
  const target=geometry()[built];
+ const hit=aim===null||Math.hypot(aim.x-300,aim.y-target.y)<=target.r;
+ let destinationX=300,destinationY=target.y;
+ if(!hit){
+  const pileIndex=missPile.length;
+  destinationX=445+(pileIndex%3)*18;
+  destinationY=410-Math.floor(pileIndex/3)*14;
+ }
  flight={x:fromRight?660:-60,y:440+target.r,controlX:fromRight?440:160,
-  controlY:target.y-200,target,t:0};
+  controlY:target.y-200,target,destinationX,destinationY,hit,t:0};
  const start=performance.now();
  const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?150:850;
  function animate(now){
   flight.t=Math.min(1,(now-start)/duration);
-  if(flight.t===1){built++;flight=null;draw();return;}
+   if(flight.t===1){
+    if(flight.hit){
+     built++;
+     lastThrowMessage='Nice shot! Snowball stacked.';
+    }else{
+     const pileIndex=missPile.length;
+     missPile.push({
+      x:445+(pileIndex%3)*18,
+      y:410-Math.floor(pileIndex/3)*14,
+      r:target.r*.22
+     });
+     lastThrowMessage='Missed! Snowball added to the pile.';
+    }
+    flight=null;draw();return;
+   }
   draw();animationId=requestAnimationFrame(animate);
  }
  draw();animationId=requestAnimationFrame(animate);
 }
-slider.oninput=()=>{cancelThrow();decorations=0;built=Math.min(built,+slider.value);draw()};
+slider.oninput=()=>{cancelThrow();resetWeather();decorations=0;missPile=[];lastThrowMessage='';built=Math.min(built,+slider.value);draw()};
 canvas.addEventListener('click',event=>{
  const rect=canvas.getBoundingClientRect();
- throwSnowball(event.clientX>rect.left+rect.width/2);
+ const aim={
+  x:(event.clientX-rect.left)*(600/rect.width),
+  y:(event.clientY-rect.top)*(440/rect.height)
+ };
+ if(Math.hypot(aim.x-skyOrb.x,aim.y-skyOrb.y)<=skyOrb.r){
+  startMelting();
+  return;
+ }
+ throwSnowball(event.clientX>rect.left+rect.width/2,aim);
 });
 canvas.addEventListener('keydown',event=>{
  if(event.key==='Enter'||event.key===' '){event.preventDefault();if(!event.repeat)throwSnowball();}
 });
-document.querySelector('#reset').onclick=()=>{cancelThrow();built=0;decorations=0;draw()};
-scarf.onchange=draw;
+document.querySelector('#reset').onclick=()=>{cancelThrow();resetWeather();built=0;decorations=0;missPile=[];lastThrowMessage='';draw()};
+const noseNames={1:['S','Small'],2:['M','Medium'],3:['L','Large']};
+noseLength.oninput=()=>{
+ const [size,name]=noseNames[Number(noseLength.value)];
+ document.querySelector('#nose-size').value=size;
+ noseLength.setAttribute('aria-valuetext',name);
+ draw();
+};
+scarf.value='#cc7258';
+const scarfMenu=scarf.nextElementSibling;
+function closeScarfMenu(){
+ scarfMenu.hidden=true;
+ scarf.setAttribute('aria-expanded','false');
+}
+scarf.addEventListener('click',()=>{
+ scarfMenu.hidden=!scarfMenu.hidden;
+ scarf.setAttribute('aria-expanded',String(!scarfMenu.hidden));
+ if(!scarfMenu.hidden)scarfMenu.querySelector('[aria-selected=true]').focus();
+});
+scarfMenu.querySelectorAll('.scarf-option').forEach(option=>{
+ option.addEventListener('click',()=>{
+  scarf.value=option.dataset.value;
+  scarf.querySelector('.scarf-swatch').style.background=option.dataset.value;
+  document.querySelector('#scarf-name').textContent=option.dataset.name;
+  scarfMenu.querySelectorAll('.scarf-option').forEach(item=>item.setAttribute('aria-selected','false'));
+  option.setAttribute('aria-selected','true');
+  closeScarfMenu();
+  scarf.focus();
+  draw();
+ });
+});
+scarfMenu.addEventListener('keydown',event=>{
+ const options=[...scarfMenu.querySelectorAll('.scarf-option')];
+ const index=options.indexOf(document.activeElement);
+ if(event.key==='Escape'){closeScarfMenu();scarf.focus();}
+ if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+  event.preventDefault();
+  const next=(index+(event.key==='ArrowDown'?1:-1)+options.length)%options.length;
+  options[next].focus();
+ }
+});
+document.addEventListener('click',event=>{
+ if(!event.target.closest('.scarf-picker'))closeScarfMenu();
+});
 draw();
 </script>
 </html>

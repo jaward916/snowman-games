@@ -14,3 +14,6 @@ Desktop.ini
 .env.*
 !.env.example
 node_modules/
+
+# Test artifacts
+tests/playwright/output/

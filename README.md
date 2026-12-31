@@ -18,3 +18,11 @@ Open `index.html` in your browser.
 
 Edit `index.html` and refresh your browser to see changes.
 
+## Testing
+
+Run the Playwright option coverage script:
+
+1. Install Playwright once: `npm install playwright`
+2. Run: `node tests/playwright/test-all-options.mjs`
+3. Open `tests/playwright/output/report.html` for the full HTML report and completed snowman screenshots.
+
